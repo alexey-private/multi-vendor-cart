@@ -1,0 +1,43 @@
+FROM php:8.2-fpm
+
+# 1. Install system dependencies
+RUN apt-get update && apt-get install -y \
+    libpng-dev \
+    libonig-dev \
+    libxml2-dev \
+    zip \
+    unzip \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# 2. Install PHP extensions
+RUN pecl install redis \
+    && docker-php-ext-enable redis \
+    && docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath gd
+
+# 3. Install Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www
+
+# 4. Cache dependencies
+# First copy only dependency files
+COPY composer.json composer.lock ./
+
+# Install dependencies (without dev, without scripts, to avoid errors due to missing code)
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist
+
+# 5. Copy code
+# Now copy the rest of the application code
+COPY . .
+
+# 6. Finalize
+# Generate optimized autoloader
+RUN composer dump-autoload --optimize
+
+# Set permissions (important for storage and cache)
+RUN chown -R www-data:www-data /var/www \
+    && chmod -R 775 storage bootstrap/cache
+
+# Switch to user (security)
+USER www-data
+
